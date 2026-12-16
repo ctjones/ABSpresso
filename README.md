@@ -36,6 +36,9 @@ phone needed.
   in with your Audiobookshelf username and password; no API key needed.
 - **Battery aware**: battery level and charging state in the status row, a dimming screen, screen
   off, and deep sleep when idle.
+- **Navigation**: pull down (or tap) the top of the screen for a quick menu between Home, Library,
+  Now Playing and Settings. Settings → Device → Compact nav swaps it for a small always-visible
+  dock instead.
 - **Physical controls**: BOOT plays and pauses, or puts the device to sleep when held.
 - Accented characters, Cyrillic and Vietnamese titles display correctly.
 
@@ -49,9 +52,9 @@ Captured on the device itself.
 | **Authors** | **Now Playing** | **Settings** | **Book details** |
 | <img src="docs/media/library_authors.png" width="200"> | <img src="docs/media/player_resume.png" width="200"> | <img src="docs/media/settings_device.png" width="200"> | <img src="docs/media/book_sheet.png" width="200"> |
 
-| Browsing covers | Resuming a book | A-Z scrubbing |
-| :---: | :---: | :---: |
-| <img src="docs/media/carousel.gif" width="260"> | <img src="docs/media/playing.gif" width="260"> | <img src="docs/media/library_scrub.png" width="260"> |
+| Browsing covers | Resuming a book | A-Z scrubbing | Quick menu |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/media/carousel.gif" width="260"> | <img src="docs/media/playing.gif" width="260"> | <img src="docs/media/library_scrub.png" width="260"> | <img src="docs/media/quickmenu.gif" width="260"> |
 
 ## Getting started
 

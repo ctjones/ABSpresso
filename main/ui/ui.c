@@ -261,6 +261,8 @@ void ui_show_page(ui_page_t page)
         if (i == (int)page) lv_obj_remove_flag(s_pages[i], LV_OBJ_FLAG_HIDDEN);
         else lv_obj_add_flag(s_pages[i], LV_OBJ_FLAG_HIDDEN);
     }
+    // Update both the quick menu's and the dock's highlighted button: harmless on whichever one
+    // isn't currently shown, and keeps either ready the instant ui_set_compact_nav() switches to it.
     qm_highlight();
     dock_highlight();
     refresh_page();  // straight away, not on the next tick: no flash of stale or empty values
@@ -444,9 +446,8 @@ static void refresh_timer(lv_timer_t *t)
     lv_obj_set_style_border_width(s_dock[PAGE_PLAYER], border, 0);
 }
 
-// Switches between the small always-on dock and the pull-down quick menu. Safe to call before
-// ui_init() has built the dock/pull tab? No: both must already exist, which ui_init() ensures by
-// calling this only after building them.
+// Switches between the small always-on dock and the pull-down quick menu. Both must already
+// exist: ui_init() only calls this after building them.
 void ui_set_compact_nav(bool compact)
 {
     s_compact_nav = compact;
@@ -525,7 +526,7 @@ void ui_init(void)
     for (int i = 0; i < PAGE_COUNT; i++) {
         s_dock[i] = ui_round_button(s_scr, 38, icons[i], &ui_font_16, on_dock, (void *)(intptr_t)i);
         // 44 px apart: the outer buttons stay inside the Library's A-Z ring.
-        lv_obj_align(s_dock[i], LV_ALIGN_TOP_MID, (2 * i - (PAGE_COUNT - 1)) * 22, 39);
+        lv_obj_align(s_dock[i], LV_ALIGN_TOP_MID, (2 * i - (PAGE_COUNT - 1)) * 22, DOCK_Y);
         lv_obj_set_style_border_color(s_dock[i], COLOR_ACCENT, 0);
         lv_obj_add_flag(s_dock[i], LV_OBJ_FLAG_ADV_HITTEST);
         lv_obj_add_event_cb(s_dock[i], round_hit_test, LV_EVENT_HIT_TEST, NULL);

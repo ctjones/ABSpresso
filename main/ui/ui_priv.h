@@ -19,7 +19,9 @@
 // ~160 px. Keep tappable things' bounding boxes inside those radii where they share angles with
 // an arc, and inside ~160 elsewhere.
 
-// The pull tab (open the quick menu) spans y 0..80; pages start below it.
+// The pull tab (open the quick menu) spans y 0..80; the compact dock sits in the same band when
+// that's in use instead (Settings > Device > Compact nav). Pages start below both.
+#define DOCK_Y   39
 #define PAGE_TOP 84
 
 // Shared page layout, so Home and Library line up: covers (and lists) in the middle, the switcher

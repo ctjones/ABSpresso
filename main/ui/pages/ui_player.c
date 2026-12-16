@@ -317,15 +317,15 @@ void playing_build(lv_obj_t *page)
     lv_label_set_long_mode(s_state, LV_LABEL_LONG_DOT);
     lv_obj_align(s_state, LV_ALIGN_CENTER, 0, -48);
 
+    // Extra hit-area padding on play, skip and chapter below: each has 22-24 px of clear space to
+    // its neighbours and to the progress/volume arcs' inner edge (radius ~150, see side_arc()), so
+    // 8 px on every side is safe without touching anything else.
     lv_obj_t *play = ui_round_button(page, 80, LV_SYMBOL_PLAY, &lv_font_montserrat_40, on_toggle, NULL);
     lv_obj_set_style_bg_color(play, COLOR_ACCENT, 0);
     lv_obj_set_style_bg_color(play, lv_color_hex(0xC07818), LV_STATE_PRESSED);
     s_play_label = lv_obj_get_child(play, 0);
     lv_obj_set_style_text_color(s_play_label, lv_color_black(), 0);
     lv_obj_align(play, LV_ALIGN_CENTER, 0, 4);
-    // Extra hit-area padding on the small round buttons below: there's 22-24 px of clear space
-    // to each neighbour and to the progress/volume arcs' inner edge (radius ~150, see side_arc()),
-    // so 8 px on every side is safe without touching anything else.
     lv_obj_set_ext_click_area(play, 8);
 
     lv_obj_t *b30 = ui_round_button(page, 60, "", &ui_font_20, on_skip, (void *)(intptr_t)-1);
