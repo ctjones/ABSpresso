@@ -25,20 +25,20 @@ static const char *const s_names[VIEW_COUNT] = {"Server", "Device"};
 enum {
     ROW_SERVER, ROW_USER, ROW_LIBRARY, ROW_CONTENTS, ROW_UPDATED, ROW_WIFI,  // Server
     ROW_BRIGHT, ROW_SCREEN, ROW_SLEEP, ROW_SKIP_BACK, ROW_SKIP_FWD,           // Device: cycle
-    ROW_ROTATE, ROW_BLUETOOTH,                                               // Device: toggles
+    ROW_ROTATE, ROW_NAV, ROW_BLUETOOTH,                                      // Device: toggles
     ROW_SD, ROW_VERSION,                                                     // Device: info
     ROW_COUNT
 };
 static const char *const s_keys[ROW_COUNT] = {
     "Server", "Signed in", "Library", "Contents", "Updated", "Wi-Fi",
     "Brightness", "Screen off", "Sleep", "Skip back", "Skip forward",
-    "Rotate 180\xc2\xb0", "Bluetooth",
+    "Rotate 180\xc2\xb0", "Compact nav", "Bluetooth",
     "SD card", "Firmware",
 };
 static const view_t s_row_view[ROW_COUNT] = {
     VIEW_SERVER, VIEW_SERVER, VIEW_SERVER, VIEW_SERVER, VIEW_SERVER, VIEW_SERVER,
     VIEW_DEVICE, VIEW_DEVICE, VIEW_DEVICE, VIEW_DEVICE, VIEW_DEVICE,
-    VIEW_DEVICE, VIEW_DEVICE,
+    VIEW_DEVICE, VIEW_DEVICE, VIEW_DEVICE,
     VIEW_DEVICE, VIEW_DEVICE,
 };
 
@@ -47,10 +47,11 @@ static const view_t s_row_view[ROW_COUNT] = {
 #define AREA_W  252
 #define BTN_H   36
 
-static lv_obj_t *s_views[VIEW_COUNT], *s_values[ROW_COUNT], *s_rotate_sw, *s_library_btn;
+static lv_obj_t *s_views[VIEW_COUNT], *s_values[ROW_COUNT], *s_rotate_sw, *s_nav_sw, *s_library_btn;
 static switcher_t *s_switcher;
 static view_t s_view;
 static bool s_rotated = true;  // default: upside down (how this device is mounted)
+static bool s_compact_nav;     // default: off, the pull-down quick menu
 
 static void apply_rotation(bool rotated, bool save)
 {
@@ -58,6 +59,14 @@ static void apply_rotation(bool rotated, bool save)
     board_set_rotated(rotated);
     lv_obj_invalidate(lv_screen_active());
     if (save) config_set_rotate(rotated);
+}
+
+// Small always-on dock vs. the pull-down quick menu: see ui_set_compact_nav() in ui.c.
+static void apply_nav(bool compact, bool save)
+{
+    s_compact_nav = compact;
+    ui_set_compact_nav(compact);
+    if (save) config_set_compact_nav(compact);
 }
 
 // Choices the cycling rows step through.
@@ -99,6 +108,11 @@ static void on_cycle_row(lv_event_t *e)
 static void on_rotate(lv_event_t *e)
 {
     apply_rotation(lv_obj_has_state(s_rotate_sw, LV_STATE_CHECKED), true);
+}
+
+static void on_nav(lv_event_t *e)
+{
+    apply_nav(lv_obj_has_state(s_nav_sw, LV_STATE_CHECKED), true);
 }
 
 /* ---------- library picker ---------- */
@@ -267,6 +281,10 @@ static void refresh_device(void)
         if (s_rotated) lv_obj_add_state(s_rotate_sw, LV_STATE_CHECKED);
         else lv_obj_remove_state(s_rotate_sw, LV_STATE_CHECKED);
     }
+    if (lv_obj_has_state(s_nav_sw, LV_STATE_CHECKED) != s_compact_nav) {
+        if (s_compact_nav) lv_obj_add_state(s_nav_sw, LV_STATE_CHECKED);
+        else lv_obj_remove_state(s_nav_sw, LV_STATE_CHECKED);
+    }
 
     if (storage_ready()) {
         uint64_t free_b, total_b;
@@ -384,6 +402,9 @@ static void build_device(lv_obj_t *v)
         if (i == ROW_ROTATE) {
             s_rotate_sw = add_switch(row);
             lv_obj_add_event_cb(s_rotate_sw, on_rotate, LV_EVENT_VALUE_CHANGED, NULL);
+        } else if (i == ROW_NAV) {
+            s_nav_sw = add_switch(row);
+            lv_obj_add_event_cb(s_nav_sw, on_nav, LV_EVENT_VALUE_CHANGED, NULL);
         } else if (i == ROW_BLUETOOTH) {
             // Shown for what's coming: there's no Bluetooth audio yet, so it stays off.
             lv_obj_t *sw = add_switch(row);
@@ -422,11 +443,13 @@ static void on_switch(int index, int dir)
 void settings_build(lv_obj_t *page)
 {
     apply_rotation(config_get()->rotate180, false);
+    s_compact_nav = config_get()->compact_nav;  // ui.c already applied it; just match the switch to it
     s_views[VIEW_SERVER] = make_view(page);
     build_server(s_views[VIEW_SERVER]);
     s_views[VIEW_DEVICE] = make_view(page);
     build_device(s_views[VIEW_DEVICE]);
     if (s_rotated) lv_obj_add_state(s_rotate_sw, LV_STATE_CHECKED);
+    if (s_compact_nav) lv_obj_add_state(s_nav_sw, LV_STATE_CHECKED);
     s_switcher = switcher_create(page, PAGE_SWITCHER_Y, s_names, VIEW_COUNT, on_switch);
     settings_libraries_changed();
     show_view(VIEW_SERVER);

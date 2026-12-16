@@ -1,7 +1,10 @@
-// UI shell for the 360x360 round panel: one screen with three pages (Home, Library, Now Playing)
-// and a dock of page buttons across the top. Swipes belong to the pages (carousels and rows), so
-// page switching is done from the dock. Player state and covers are polled on an LVGL timer, so
-// nothing outside the LVGL task touches widgets.
+// UI shell for the 360x360 round panel: one screen with four pages (Home, Library, Now Playing,
+// Settings). Page switching used to be a row of small buttons across the top; those were fiddly to
+// tap, so instead there's an invisible pull tab in that spot: tap it, or swipe down from it, to open
+// a quick menu with the four pages as large buttons on a dimmed overlay. Close it by tapping a
+// button (which also switches page), the X, swiping up, or tapping the dimmed background. Swipes
+// belong to the pages themselves otherwise (carousels and rows). Player state and covers are polled
+// on an LVGL timer, so nothing outside the LVGL task touches widgets.
 
 #include "ui.h"
 
@@ -11,10 +14,11 @@
 #include <strings.h>
 #include "esp_heap_caps.h"
 #include "esp_lvgl_port.h"
+#include "config.h"
 #include "download.h"
 #include "player.h"
 #include "ui_priv.h"
-#include "src/core/lv_obj_event_private.h"  // lv_hit_test_info_t
+#include "src/core/lv_obj_event_private.h"  // lv_hit_test_info_t, for the compact dock's hit test
 #include "text.h"
 
 #define RECENT_MAX 30
@@ -32,7 +36,11 @@ static uint32_t s_books_loaded_at;
 
 static lv_obj_t *s_scr, *s_msg, *s_notice, *s_notice_icon, *s_notice_text;
 static lv_obj_t *s_pages[PAGE_COUNT];
-static lv_obj_t *s_dock[PAGE_COUNT];
+static lv_obj_t *s_pull;           // pull tab that opens the quick menu (hidden in compact mode)
+static lv_obj_t *s_qm_overlay;     // quick menu: dimmed overlay with the four page buttons
+static lv_obj_t *s_qm_btn[PAGE_COUNT];
+static lv_obj_t *s_dock[PAGE_COUNT];  // compact mode: small always-on buttons instead
+static bool s_compact_nav;
 static ui_page_t s_page;
 
 /* ---------- helpers ---------- */
@@ -201,6 +209,15 @@ static bool __attribute__((unused)) is_page(const lv_obj_t *o)
     return false;
 }
 
+static void qm_highlight(void)
+{
+    for (int i = 0; i < PAGE_COUNT; i++) {
+        bool on = i == (int)s_page;
+        lv_obj_set_style_bg_color(s_qm_btn[i], on ? COLOR_ACCENT : COLOR_CARD, 0);
+        lv_obj_set_style_text_color(lv_obj_get_child(s_qm_btn[i], 0), on ? lv_color_black() : COLOR_TEXT, 0);
+    }
+}
+
 static void dock_highlight(void)
 {
     for (int i = 0; i < PAGE_COUNT; i++) {
@@ -208,6 +225,22 @@ static void dock_highlight(void)
         lv_obj_set_style_bg_color(s_dock[i], on ? COLOR_ACCENT : COLOR_CARD, 0);
         lv_obj_set_style_text_color(lv_obj_get_child(s_dock[i], 0), on ? lv_color_black() : COLOR_TEXT, 0);
     }
+}
+
+// Compact dock buttons take touches inside their circle only: the square around the outer
+// buttons' circles reaches the side arcs and the A-Z ring.
+static void round_hit_test(lv_event_t *e)
+{
+    lv_hit_test_info_t *info = lv_event_get_param(e);
+    lv_area_t a;
+    lv_obj_get_coords(lv_event_get_target(e), &a);
+    const int32_t r = lv_area_get_width(&a) / 2, dx = info->point->x - (a.x1 + r), dy = info->point->y - (a.y1 + r);
+    info->res = dx * dx + dy * dy <= r * r;
+}
+
+static void on_dock(lv_event_t *e)
+{
+    ui_show_page((ui_page_t)(intptr_t)lv_event_get_user_data(e));
 }
 
 static void refresh_page(void)
@@ -228,6 +261,7 @@ void ui_show_page(ui_page_t page)
         if (i == (int)page) lv_obj_remove_flag(s_pages[i], LV_OBJ_FLAG_HIDDEN);
         else lv_obj_add_flag(s_pages[i], LV_OBJ_FLAG_HIDDEN);
     }
+    qm_highlight();
     dock_highlight();
     refresh_page();  // straight away, not on the next tick: no flash of stale or empty values
     if (page == PAGE_HOME && g_book_count && lv_tick_elaps(s_books_loaded_at) > STALE_MS) {
@@ -235,20 +269,55 @@ void ui_show_page(ui_page_t page)
     }
 }
 
-// Dock buttons take touches inside their circle only: the square around the outer buttons'
-// circles reaches the side arcs and the A-Z ring.
-static void round_hit_test(lv_event_t *e)
+/* ---------- quick menu: pull-tab-opened overlay with the four pages as large buttons ---------- */
+
+static void qm_hide(void)
 {
-    lv_hit_test_info_t *info = lv_event_get_param(e);
-    lv_area_t a;
-    lv_obj_get_coords(lv_event_get_target(e), &a);
-    const int32_t r = lv_area_get_width(&a) / 2, dx = info->point->x - (a.x1 + r), dy = info->point->y - (a.y1 + r);
-    info->res = dx * dx + dy * dy <= r * r;
+    lv_obj_add_flag(s_qm_overlay, LV_OBJ_FLAG_HIDDEN);
 }
 
-static void on_dock(lv_event_t *e)
+static void qm_show(void)
+{
+    qm_highlight();
+    lv_obj_remove_flag(s_qm_overlay, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(s_qm_overlay);
+}
+
+// The pull tab: tap, or swipe down from it, opens the quick menu.
+static void on_pull_tap(lv_event_t *e)
+{
+    qm_show();
+}
+
+static void on_pull_gesture(lv_event_t *e)
+{
+    if (lv_indev_get_gesture_dir(lv_indev_active()) == LV_DIR_BOTTOM) qm_show();
+}
+
+// Selecting a page both switches to it and closes the menu.
+static void on_qm_select(lv_event_t *e)
 {
     ui_show_page((ui_page_t)(intptr_t)lv_event_get_user_data(e));
+    qm_hide();
+}
+
+static void on_qm_close(lv_event_t *e)
+{
+    qm_hide();
+}
+
+// Tapped the dimmed background rather than a button (child CLICKED events don't bubble here).
+static void on_qm_background(lv_event_t *e)
+{
+    qm_hide();
+}
+
+// Swipe up anywhere on the overlay (including a button a tap missed) closes it too. LVGL only
+// recognises a gesture past its movement threshold, so a normal tap on a button isn't affected;
+// the close button above is a deliberate second way to dismiss regardless.
+static void on_qm_gesture(lv_event_t *e)
+{
+    if (lv_indev_get_gesture_dir(lv_indev_active()) == LV_DIR_TOP) qm_hide();
 }
 
 // Rebuilds g_downloaded; returns true if its membership changed (not just progress).
@@ -365,11 +434,31 @@ static void refresh_timer(lv_timer_t *t)
     }
 
     refresh_page();
-    // A subtle cue on the dock when something is playing.
+    // A subtle cue on the Player button (dock or quick menu, whichever is in use) when something's
+    // playing. Harmless to set on both regardless of which is currently shown.
     player_status_t st;
     player_get_status(&st);
     bool active = st.state == PLAYER_PLAYING || st.state == PLAYER_BUFFERING || st.state == PLAYER_LOADING;
-    lv_obj_set_style_border_width(s_dock[PAGE_PLAYER], active && s_page != PAGE_PLAYER ? 2 : 0, 0);
+    int border = active && s_page != PAGE_PLAYER ? 2 : 0;
+    lv_obj_set_style_border_width(s_qm_btn[PAGE_PLAYER], border, 0);
+    lv_obj_set_style_border_width(s_dock[PAGE_PLAYER], border, 0);
+}
+
+// Switches between the small always-on dock and the pull-down quick menu. Safe to call before
+// ui_init() has built the dock/pull tab? No: both must already exist, which ui_init() ensures by
+// calling this only after building them.
+void ui_set_compact_nav(bool compact)
+{
+    s_compact_nav = compact;
+    for (int i = 0; i < PAGE_COUNT; i++) {
+        if (compact) lv_obj_remove_flag(s_dock[i], LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(s_dock[i], LV_OBJ_FLAG_HIDDEN);
+    }
+    if (compact) lv_obj_add_flag(s_pull, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_remove_flag(s_pull, LV_OBJ_FLAG_HIDDEN);
+    // Don't leave the quick menu open (or openable via its own gesture) once compact mode hides
+    // the pull tab that's supposed to be the only way in.
+    lv_obj_add_flag(s_qm_overlay, LV_OBJ_FLAG_HIDDEN);
 }
 
 void ui_init(void)
@@ -385,13 +474,58 @@ void ui_init(void)
         builders[i](s_pages[i]);
     }
 
-    // Dock last, so it is above the pages.
-    static const char *icons[PAGE_COUNT] = {LV_SYMBOL_HOME, LV_SYMBOL_LIST, LV_SYMBOL_PLAY,
+    // Pull tab: an invisible band in the same spot the compact dock uses, above the pages. Tap or
+    // swipe down to open the quick menu below; nothing else here is clickable (the status row
+    // ignores touches), so the whole band is free to use. Hidden in compact mode (ui_set_compact_nav).
+    s_pull = lv_obj_create(s_scr);
+    lv_obj_remove_style_all(s_pull);
+    lv_obj_set_size(s_pull, 300, 80);
+    lv_obj_align(s_pull, LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_remove_flag(s_pull, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_pull, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(s_pull, on_pull_tap, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(s_pull, on_pull_gesture, LV_EVENT_GESTURE, NULL);
+
+    // A small pill hints that there's something to pull down.
+    lv_obj_t *hint = lv_obj_create(s_pull);
+    lv_obj_remove_style_all(hint);
+    lv_obj_remove_flag(hint, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(hint, 36, 4);
+    lv_obj_set_style_radius(hint, 2, 0);
+    lv_obj_set_style_bg_color(hint, COLOR_CARD, 0);
+    lv_obj_set_style_bg_opa(hint, LV_OPA_COVER, 0);
+    lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, 58);
+
+    // Quick menu: the four pages as large (80 px, matching Now Playing's play button) buttons on a
+    // dimmed overlay, opened from the pull tab above. Plenty of room between them and to the screen
+    // edge, so unlike the old dock they don't need a precise circular hit test.
+    s_qm_overlay = ui_page_container(s_scr);
+    lv_obj_set_style_bg_color(s_qm_overlay, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(s_qm_overlay, LV_OPA_80, 0);
+    lv_obj_add_flag(s_qm_overlay, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_event_cb(s_qm_overlay, on_qm_background, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(s_qm_overlay, on_qm_gesture, LV_EVENT_GESTURE, NULL);
+
+    // A musical note for Now Playing, not the Play symbol: this button opens that screen, it
+    // doesn't start playback (which was confusing when it used the Play icon).
+    static const char *icons[PAGE_COUNT] = {LV_SYMBOL_HOME, LV_SYMBOL_LIST, LV_SYMBOL_AUDIO,
                                                 LV_SYMBOL_SETTINGS};
+    static const int qm_dx[PAGE_COUNT] = {-70, 70, -70, 70}, qm_dy[PAGE_COUNT] = {-60, -60, 60, 60};
+    for (int i = 0; i < PAGE_COUNT; i++) {
+        s_qm_btn[i] = ui_round_button(s_qm_overlay, 80, icons[i], &lv_font_montserrat_40, on_qm_select,
+                                       (void *)(intptr_t)i);
+        lv_obj_align(s_qm_btn[i], LV_ALIGN_CENTER, qm_dx[i], qm_dy[i]);
+        lv_obj_set_style_border_color(s_qm_btn[i], COLOR_ACCENT, 0);
+    }
+    lv_obj_t *qm_close = ui_round_button(s_qm_overlay, 36, LV_SYMBOL_CLOSE, &ui_font_16, on_qm_close, NULL);
+    lv_obj_align(qm_close, LV_ALIGN_TOP_MID, 0, 8);
+
+    // Compact dock: the original small always-on buttons, for Settings > Compact nav. Same icons
+    // as the quick menu. Hidden by default; ui_set_compact_nav() below picks which one shows.
     for (int i = 0; i < PAGE_COUNT; i++) {
         s_dock[i] = ui_round_button(s_scr, 38, icons[i], &ui_font_16, on_dock, (void *)(intptr_t)i);
         // 44 px apart: the outer buttons stay inside the Library's A-Z ring.
-        lv_obj_align(s_dock[i], LV_ALIGN_TOP_MID, (2 * i - (PAGE_COUNT - 1)) * 22, DOCK_Y);
+        lv_obj_align(s_dock[i], LV_ALIGN_TOP_MID, (2 * i - (PAGE_COUNT - 1)) * 22, 39);
         lv_obj_set_style_border_color(s_dock[i], COLOR_ACCENT, 0);
         lv_obj_add_flag(s_dock[i], LV_OBJ_FLAG_ADV_HITTEST);
         lv_obj_add_event_cb(s_dock[i], round_hit_test, LV_EVENT_HIT_TEST, NULL);
@@ -425,6 +559,7 @@ void ui_init(void)
     lv_obj_align(s_notice_text, LV_ALIGN_BOTTOM_MID, 0, -26);
     lv_obj_add_flag(s_notice, LV_OBJ_FLAG_HIDDEN);
 
+    ui_set_compact_nav(config_get()->compact_nav);
     ui_show_page(PAGE_HOME);
     lv_timer_create(refresh_timer, 250, NULL);
 }
@@ -656,4 +791,9 @@ bool ui_take_refresh_request(void)
     s_refresh_requested = false;
     return r;
 }
+
+#ifdef UI_CAPTURE
+void qm_debug_show(void) { qm_show(); }
+void qm_debug_hide(void) { qm_hide(); }
+#endif
 

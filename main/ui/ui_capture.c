@@ -23,6 +23,8 @@ void home_debug_next_row(void);
 void library_debug_view(int view);
 void library_debug_step(int delta);
 void library_debug_scrub(int value, bool active);
+void qm_debug_show(void);
+void qm_debug_hide(void);
 
 #define ROWS_PER_LINE 3
 
@@ -119,6 +121,8 @@ static void lib_view(int v) { library_debug_view(v); }
 static void lib_step(int d) { library_debug_step(d); }
 static void scrub_on(int v) { library_debug_scrub(v, true); }
 static void scrub_off(int v) { library_debug_scrub(v, false); }
+static void qm_open(int unused) { qm_debug_show(); }
+static void qm_close(int unused) { qm_debug_hide(); }
 
 static void __attribute__((unused)) capture_task(void *arg)
 {
@@ -234,6 +238,22 @@ static void __attribute__((unused)) capture_task(void *arg)
         frame("playing", 1500);
         player_stop();
     }
+
+    // GIF: pulling down the quick menu from Home and picking Library. The real gesture/tap isn't
+    // simulated here (nothing drives touch input in this task); qm_debug_show/hide reach the same
+    // state a tap would.
+    locked(hide_sheet, 0);  // open_book() above may have opened episodes, for a podcast library
+    locked(show_page, PAGE_HOME);
+    wait_real(1000);
+    s_frame = 0;
+    frame("quickmenu", 900);
+    locked(qm_open, 0);
+    advance(200);
+    frame("quickmenu", 1400);
+    locked(show_page, PAGE_LIBRARY);
+    locked(qm_close, 0);
+    advance(200);
+    frame("quickmenu", 1200);
 
     printf("CAPTURE DONE\n");
     lvgl_port_lock(0);

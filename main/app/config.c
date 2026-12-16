@@ -85,6 +85,7 @@ void config_init(void)
     if (nvs_open("ui", NVS_READONLY, &h) == ESP_OK) {
         uint8_t v;
         if (nvs_get_u8(h, "rot180", &v) == ESP_OK) s_cfg->rotate180 = v;
+        if (nvs_get_u8(h, "cnav", &v) == ESP_OK) s_cfg->compact_nav = v;
         nvs_close(h);
     }
 
@@ -122,6 +123,7 @@ static void write_all(void *unused)
     nvs_close(h);
     if (nvs_open("ui", NVS_READWRITE, &h) != ESP_OK) return;
     nvs_set_u8(h, "rot180", s_cfg->rotate180);
+    nvs_set_u8(h, "cnav", s_cfg->compact_nav);
     nvs_commit(h);
     nvs_close(h);
 }
@@ -156,6 +158,14 @@ void config_set_rotate(bool rotate180)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
     s_cfg->rotate180 = rotate180;
+    flash_safe(write_all, NULL);
+    xSemaphoreGive(s_lock);
+}
+
+void config_set_compact_nav(bool compact)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s_cfg->compact_nav = compact;
     flash_safe(write_all, NULL);
     xSemaphoreGive(s_lock);
 }

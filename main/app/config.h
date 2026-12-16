@@ -16,6 +16,7 @@ typedef struct {
     int skip_back_s;      // Now Playing skip buttons
     int skip_fwd_s;
     bool rotate180;       // screen upside down (how this device is usually mounted)
+    bool compact_nav;     // small always-on dock instead of the pull-down quick menu
 } app_config_t;
 
 void config_init(void);
@@ -27,6 +28,8 @@ void config_save(const app_config_t *cfg);
 void config_set_tokens(const char *access, const char *refresh);
 // Saves the screen rotation preference.
 void config_set_rotate(bool rotate180);
+// Saves the nav style: true for the small always-on dock, false for the pull-down quick menu.
+void config_set_compact_nav(bool compact);
 // Saves the Now Playing skip lengths (seconds).
 void config_set_skip(int back_s, int fwd_s);
 // Wi-Fi, a server and a credential are all present.

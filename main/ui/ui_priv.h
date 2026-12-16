@@ -19,8 +19,7 @@
 // ~160 px. Keep tappable things' bounding boxes inside those radii where they share angles with
 // an arc, and inside ~160 elsewhere.
 
-// The dock spans y 39..77; pages start below it.
-#define DOCK_Y   39
+// The pull tab (open the quick menu) spans y 0..80; pages start below it.
 #define PAGE_TOP 84
 
 // Shared page layout, so Home and Library line up: covers (and lists) in the middle, the switcher
@@ -74,6 +73,8 @@ void ui_open_book(int book_index);
 // Plays straight away (a show resumes its latest episode).
 void ui_play_book(int book_index);
 void ui_show_page(ui_page_t page);
+// Switches between the small always-on dock and the pull-down quick menu.
+void ui_set_compact_nav(bool compact);
 
 /* book details sheet (ui_sheet.c) */
 void sheet_build(lv_obj_t *scr);
@@ -109,7 +110,7 @@ void ui_setup_show(void);
 void ui_setup_refresh(void);
 bool ui_setup_visible(void);
 
-/* status row above the dock (ui_status.c) */
+/* status row above the pull tab (ui_status.c) */
 void status_build(lv_obj_t *scr);
 void status_refresh(void);
 
